@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Tag release yang akan dipublikasikan, contoh v1.5"
+        description: "Tag release yang akan dipublikasikan, contoh v1.5 atau group-v1.4"
         required: true
         type: string
 
@@ -52,9 +52,17 @@ jobs:
             }
 
             const tag = release.tag_name;
-            const tagVersion = tag.replace(/^v/i, "");
-            const expectedAssetName = `PALAPA_TOSERBA_${tag.replace(/^v/i, "v")}.apk`;
-            const legacyAssetName = tagVersion === "1.6" ? "PALAPA_TOSERBA_PRODUCTION.apk" : null;
+            const isGroup = /^group-v\\d+\\.\\d+(?:\\.\\d+)?$/i.test(tag);
+            const isProduction = /^v\\d+\\.\\d+(?:\\.\\d+)?$/i.test(tag);
+            if (!isGroup && !isProduction) {
+              throw new Error(`Format tag tidak dikenali: ${tag}. Gunakan vX.Y atau group-vX.Y.`);
+            }
+            const tagVersion = tag.replace(/^group-v/i, "").replace(/^v/i, "");
+            const appId = isGroup ? "group" : "production";
+            const expectedAssetName = isGroup
+              ? `PALAPA_ASETTRACK_GROUP_v${tagVersion}.apk`
+              : `PALAPA_TOSERBA_v${tagVersion}.apk`;
+            const legacyAssetName = !isGroup && tagVersion === "1.6" ? "PALAPA_TOSERBA_PRODUCTION.apk" : null;
             const apk = release.assets.find(asset => asset.name === expectedAssetName)
               || (legacyAssetName ? release.assets.find(asset => asset.name === legacyAssetName) : null);
 
@@ -113,6 +121,7 @@ jobs:
                 body: JSON.stringify({
                   event_type: "android_release_published",
                   client_payload: {
+                    appId,
                     versionCode,
                     versionName,
                     apkUrl: apk.browser_download_url,
@@ -128,6 +137,6 @@ jobs:
               throw new Error(`Gagal mengirim pembaruan ke website: HTTP ${dispatchResponse.status} - ${details}`);
             }
 
-            core.info(`Website berhasil diberi tahu tentang AsetTrack ${tag}.`);
+            core.info(`Website berhasil diberi tahu tentang AsetTrack ${tag} (${appId}).`);
             core.info(`versionCode dari APK: ${versionCode}`);
             core.info(`APK SHA-256: ${sha256}`);
