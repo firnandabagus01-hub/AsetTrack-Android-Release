@@ -59,15 +59,23 @@ jobs:
             }
             const tagVersion = tag.replace(/^group-v/i, "").replace(/^v/i, "");
             const appId = isGroup ? "group" : "production";
-            const expectedAssetName = isGroup
-              ? `PALAPA_ASETTRACK_GROUP_v${tagVersion}.apk`
-              : `PALAPA_TOSERBA_v${tagVersion}.apk`;
-            const legacyAssetName = !isGroup && tagVersion === "1.6" ? "PALAPA_TOSERBA_PRODUCTION.apk" : null;
-            const apk = release.assets.find(asset => asset.name === expectedAssetName)
-              || (legacyAssetName ? release.assets.find(asset => asset.name === legacyAssetName) : null);
+            // Nama aset Group pernah berubah antarversi. Terima kedua pola
+            // resmi agar workflow tidak gagal hanya karena nama file APK.
+            const expectedAssetNames = isGroup
+              ? [
+                  `PALAPA_TOSERBA_GROUP_v${tagVersion}.apk`,
+                  `PALAPA_ASETTRACK_GROUP_v${tagVersion}.apk`
+                ]
+              : [
+                  `PALAPA_TOSERBA_v${tagVersion}.apk`,
+                  ...(tagVersion === "1.6" ? ["PALAPA_TOSERBA_PRODUCTION.apk"] : [])
+                ];
+            const apk = expectedAssetNames
+              .map(name => release.assets.find(asset => asset.name === name))
+              .find(Boolean);
 
             if (!apk) {
-              throw new Error(`APK ${expectedAssetName}${legacyAssetName ? " atau " + legacyAssetName : ""} tidak ditemukan pada release ${tag}.`);
+              throw new Error(`APK tidak ditemukan pada release ${tag}. Nama yang diterima: ${expectedAssetNames.join(", ")}. Aset tersedia: ${release.assets.map(asset => asset.name).join(", ")}.`);
             }
 
             const apkResponse = await fetch(apk.browser_download_url);
@@ -76,7 +84,7 @@ jobs:
             }
 
             const apkBytes = Buffer.from(await apkResponse.arrayBuffer());
-            const apkPath = path.join(os.tmpdir(), expectedAssetName);
+            const apkPath = path.join(os.tmpdir(), apk.name);
             fs.writeFileSync(apkPath, apkBytes);
 
             const aapt = path.join(
