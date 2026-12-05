@@ -55,7 +55,8 @@ jobs:
             const isGroup = /^group-v\d+\.\d+(?:\.\d+)?$/i.test(tag);
             const isProduction = /^v\d+\.\d+(?:\.\d+)?$/i.test(tag);
             if (!isGroup && !isProduction) {
-              throw new Error(`Format tag tidak dikenali: ${tag}. Gunakan vX.Y atau group-vX.Y.`);
+              core.warning(`Rilis dilewati: tag "${tag}" bukan format rilis resmi AsetTrack. Gunakan vX.Y untuk Production atau group-vX.Y untuk Group. Tidak ada metadata APK yang dikirim ke website.`);
+              return;
             }
             const tagVersion = tag.replace(/^group-v/i, "").replace(/^v/i, "");
             const appId = isGroup ? "group" : "production";
