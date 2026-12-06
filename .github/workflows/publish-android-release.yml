@@ -1,8 +1,8 @@
 name: Publish Android update to website
 
+# Manual recovery only. Normal releases are dispatched once by the verified monorepo
+# production-sync workflow to avoid duplicate website deployments and FCM notifications.
 on:
-  release:
-    types: [published]
   workflow_dispatch:
     inputs:
       tag:
@@ -58,7 +58,7 @@ jobs:
             const isGroup = Boolean(groupMatch);
             const isProduction = Boolean(productionMatch);
             if (!isGroup && !isProduction) {
-              throw new Error(\`Format tag tidak dikenali: \${tag}. Gunakan vX.Y[-buildN] atau group-vX.Y[-buildN].\`);
+              throw new Error("Format tag tidak dikenali: " + tag + ". Gunakan vX.Y[-buildN] atau group-vX.Y[-buildN].");
             }
             const tagVersion = (groupMatch || productionMatch)[1];
             const appId = isGroup ? "group" : "production";
@@ -97,10 +97,15 @@ jobs:
               "aapt"
             );
             const badging = execFileSync(aapt, ["dump", "badging", apkPath], { encoding: "utf8" });
+            const packageMatch = badging.match(/^package: name='([^']+)'/m);
             const versionMatch = badging.match(/^package:.*versionCode='(\d+)'.*versionName='([^']+)'/m);
+            const expectedPackage = isGroup ? "com.palapa.toserba.group" : "com.palapa.toserba";
 
-            if (!versionMatch) {
-              throw new Error("Tidak dapat membaca versionCode/versionName dari APK.");
+            if (!packageMatch || !versionMatch) {
+              throw new Error("Tidak dapat membaca applicationId/versionCode/versionName dari APK.");
+            }
+            if (packageMatch[1] !== expectedPackage) {
+              throw new Error("Application ID APK tidak sesuai: diharapkan " + expectedPackage + ", ditemukan " + packageMatch[1] + ".");
             }
 
             const versionCode = Number(versionMatch[1]);
