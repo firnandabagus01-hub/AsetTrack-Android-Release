@@ -52,12 +52,15 @@ jobs:
             }
 
             const tag = release.tag_name;
-            const isGroup = /^group-v\d+\.\d+(?:\.\d+)?$/i.test(tag);
-            const isProduction = /^v\d+\.\d+(?:\.\d+)?$/i.test(tag);
+            // Terima tag versi biasa dan tag build CI, misalnya group-v1.9-build27.
+            const groupMatch = tag.match(/^group-v(\d+\.\d+(?:\.\d+)?)(?:-build\d+)?$/i);
+            const productionMatch = tag.match(/^v(\d+\.\d+(?:\.\d+)?)(?:-build\d+)?$/i);
+            const isGroup = Boolean(groupMatch);
+            const isProduction = Boolean(productionMatch);
             if (!isGroup && !isProduction) {
-              throw new Error(`Format tag tidak dikenali: ${tag}. Gunakan vX.Y atau group-vX.Y.`);
+              throw new Error(\`Format tag tidak dikenali: \${tag}. Gunakan vX.Y[-buildN] atau group-vX.Y[-buildN].\`);
             }
-            const tagVersion = tag.replace(/^group-v/i, "").replace(/^v/i, "");
+            const tagVersion = (groupMatch || productionMatch)[1];
             const appId = isGroup ? "group" : "production";
             // Nama aset Group pernah berubah antarversi. Terima kedua pola
             // resmi agar workflow tidak gagal hanya karena nama file APK.
