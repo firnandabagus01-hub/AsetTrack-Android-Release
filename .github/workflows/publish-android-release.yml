@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Tag release yang akan dipublikasikan, contoh v1.5 atau group-v1.4"
+        description: "Tag rilis kanonis, contoh group-v1.9 atau v1.5"
         required: true
         type: string
 
@@ -58,7 +58,7 @@ jobs:
             const isGroup = Boolean(groupMatch);
             const isProduction = Boolean(productionMatch);
             if (!isGroup && !isProduction) {
-              throw new Error("Format tag tidak dikenali: " + tag + ". Gunakan vX.Y[-buildN] atau group-vX.Y[-buildN].");
+              throw new Error("Format tag tidak dikenali: " + tag + ". Gunakan group-vX.Y untuk Group atau vX.Y untuk Production.");
             }
             const tagVersion = (groupMatch || productionMatch)[1];
             const appId = isGroup ? "group" : "production";
