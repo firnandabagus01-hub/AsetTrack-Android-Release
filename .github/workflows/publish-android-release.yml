@@ -55,7 +55,7 @@ jobs:
             }
 
             const tag = release.tag_name;
-            const groupMatch = tag.match(/^group-v(\\d+\\.\\d+(?:\\.\\d+)?)$/i);
+            const groupMatch = tag.match(/^group-v(\d+\\.\d+(?:\\.\d+)?)$/i);
             if (!groupMatch) {
               if (context.eventName === "release") {
                 core.info("Rilis bukan tag Group kanonis; jalur distribusi Group dilewati.");
@@ -87,7 +87,7 @@ jobs:
             const aapt = path.join(process.env.ANDROID_HOME, "build-tools", "35.0.0", "aapt");
             const badging = execFileSync(aapt, ["dump", "badging", apkPath], { encoding: "utf8" });
             const packageMatch = badging.match(/^package: name='([^']+)'/m);
-            const versionMatch = badging.match(/^package:.*versionCode='(\\d+)'.*versionName='([^']+)'/m);
+            const versionMatch = badging.match(/^package:.*versionCode='(\d+)'.*versionName='([^']+)'/m);
 
             if (!packageMatch || !versionMatch) throw new Error("Metadata APK tidak dapat dibaca.");
             if (packageMatch[1] !== "com.palapa.toserba.group") {
