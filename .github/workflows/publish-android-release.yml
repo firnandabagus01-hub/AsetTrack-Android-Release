@@ -55,7 +55,7 @@ jobs:
             }
 
             const tag = release.tag_name;
-            const groupMatch = tag.match(/^group-v(\d+\\.\d+(?:\\.\d+)?)$/i);
+            const groupMatch = tag.match(/^group-v(\d+\.\d+(?:\.\d+)?)$/i);
             if (!groupMatch) {
               if (context.eventName === "release") {
                 core.info("Rilis bukan tag Group kanonis; jalur distribusi Group dilewati.");
