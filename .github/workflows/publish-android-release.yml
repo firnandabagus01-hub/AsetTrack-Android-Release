@@ -1,12 +1,14 @@
 name: Publish Android update to website
 
-# Manual recovery only. Normal releases are dispatched once by the verified monorepo
-# production-sync workflow to avoid duplicate website deployments and FCM notifications.
+# Automatically hand off every published Group APK to the dedicated deploy runner.
+# Manual dispatch remains available for recovery only.
 on:
+  release:
+    types: [published]
   workflow_dispatch:
     inputs:
       tag:
-        description: "Tag rilis kanonis, contoh group-v1.9 atau v1.5"
+        description: "Tag rilis kanonis, contoh group-v2.0.9"
         required: true
         type: string
 
@@ -15,6 +17,7 @@ permissions:
 
 jobs:
   publish-update:
+    if: github.event_name != 'release' || startsWith(github.event.release.tag_name, 'group-v')
     runs-on: ubuntu-latest
     steps:
       - name: Setup Android SDK
@@ -23,10 +26,10 @@ jobs:
       - name: Install Android build tools
         run: sdkmanager "build-tools;35.0.0"
 
-      - name: Calculate APK metadata and notify website
+      - name: Verify APK and dispatch deployment
         uses: actions/github-script@v7
         env:
-          WEBSITE_DISPATCH_TOKEN: ${{ secrets.WEBSITE_DISPATCH_TOKEN }}
+          DEPLOY_RUNNER_DISPATCH_TOKEN: ${{ secrets.WEBSITE_DISPATCH_TOKEN }}
           RELEASE_TAG: ${{ inputs.tag }}
         with:
           script: |
@@ -52,80 +55,57 @@ jobs:
             }
 
             const tag = release.tag_name;
-            // Terima tag versi biasa dan tag build CI, misalnya group-v1.9-build27.
-            const groupMatch = tag.match(/^group-v(\d+\.\d+(?:\.\d+)?)(?:-build\d+)?$/i);
-            const productionMatch = tag.match(/^v(\d+\.\d+(?:\.\d+)?)(?:-build\d+)?$/i);
-            const isGroup = Boolean(groupMatch);
-            const isProduction = Boolean(productionMatch);
-            if (!isGroup && !isProduction) {
-              throw new Error("Format tag tidak dikenali: " + tag + ". Gunakan group-vX.Y untuk Group atau vX.Y untuk Production.");
+            const groupMatch = tag.match(/^group-v(\\d+\\.\\d+(?:\\.\\d+)?)$/i);
+            if (!groupMatch) {
+              if (context.eventName === "release") {
+                core.info("Rilis bukan tag Group kanonis; jalur distribusi Group dilewati.");
+                return;
+              }
+              throw new Error("Gunakan tag Group kanonis group-vX.Y atau group-vX.Y.Z tanpa suffix build.");
             }
-            const tagVersion = (groupMatch || productionMatch)[1];
-            const appId = isGroup ? "group" : "production";
-            // Nama aset Group pernah berubah antarversi. Terima kedua pola
-            // resmi agar workflow tidak gagal hanya karena nama file APK.
-            const expectedAssetNames = isGroup
-              ? [
-                  `PALAPA_TOSERBA_GROUP_v${tagVersion}.apk`,
-                  `PALAPA_ASETTRACK_GROUP_v${tagVersion}.apk`
-                ]
-              : [
-                  `PALAPA_TOSERBA_v${tagVersion}.apk`,
-                  ...(tagVersion === "1.6" ? ["PALAPA_TOSERBA_PRODUCTION.apk"] : [])
-                ];
+
+            const tagVersion = groupMatch[1];
+            const expectedAssetNames = [
+              `PALAPA_TOSERBA_GROUP_v${tagVersion}.apk`,
+              `PALAPA_ASETTRACK_GROUP_v${tagVersion}.apk`
+            ];
             const apk = expectedAssetNames
               .map(name => release.assets.find(asset => asset.name === name))
               .find(Boolean);
 
             if (!apk) {
-              throw new Error(`APK tidak ditemukan pada release ${tag}. Nama yang diterima: ${expectedAssetNames.join(", ")}. Aset tersedia: ${release.assets.map(asset => asset.name).join(", ")}.`);
+              throw new Error(`APK Group tidak ditemukan pada ${tag}. Nama yang diterima: ${expectedAssetNames.join(", ")}. Aset tersedia: ${release.assets.map(asset => asset.name).join(", ")}.`);
             }
 
             const apkResponse = await fetch(apk.browser_download_url);
-            if (!apkResponse.ok) {
-              throw new Error(`Gagal mengunduh APK: HTTP ${apkResponse.status}`);
-            }
+            if (!apkResponse.ok) throw new Error(`Gagal mengunduh APK: HTTP ${apkResponse.status}`);
 
             const apkBytes = Buffer.from(await apkResponse.arrayBuffer());
             const apkPath = path.join(os.tmpdir(), apk.name);
             fs.writeFileSync(apkPath, apkBytes);
 
-            const aapt = path.join(
-              process.env.ANDROID_HOME,
-              "build-tools",
-              "35.0.0",
-              "aapt"
-            );
+            const aapt = path.join(process.env.ANDROID_HOME, "build-tools", "35.0.0", "aapt");
             const badging = execFileSync(aapt, ["dump", "badging", apkPath], { encoding: "utf8" });
             const packageMatch = badging.match(/^package: name='([^']+)'/m);
-            const versionMatch = badging.match(/^package:.*versionCode='(\d+)'.*versionName='([^']+)'/m);
-            const expectedPackage = isGroup ? "com.palapa.toserba.group" : "com.palapa.toserba";
+            const versionMatch = badging.match(/^package:.*versionCode='(\\d+)'.*versionName='([^']+)'/m);
 
-            if (!packageMatch || !versionMatch) {
-              throw new Error("Tidak dapat membaca applicationId/versionCode/versionName dari APK.");
-            }
-            if (packageMatch[1] !== expectedPackage) {
-              throw new Error("Application ID APK tidak sesuai: diharapkan " + expectedPackage + ", ditemukan " + packageMatch[1] + ".");
+            if (!packageMatch || !versionMatch) throw new Error("Metadata APK tidak dapat dibaca.");
+            if (packageMatch[1] !== "com.palapa.toserba.group") {
+              throw new Error(`Application ID salah: ${packageMatch[1]}`);
             }
 
             const versionCode = Number(versionMatch[1]);
             const versionName = versionMatch[2];
-
             if (!Number.isInteger(versionCode) || versionCode < 1 || versionName !== tagVersion) {
-              throw new Error(
-                `Metadata APK tidak cocok dengan tag. Tag=${tagVersion}, APK=${versionName}, versionCode=${versionCode}`
-              );
+              throw new Error(`Metadata tidak cocok: tag=${tagVersion}, APK=${versionName}, versionCode=${versionCode}`);
             }
 
             const sha256 = crypto.createHash("sha256").update(apkBytes).digest("hex").toUpperCase();
-            const dispatchToken = process.env.WEBSITE_DISPATCH_TOKEN;
+            const dispatchToken = process.env.DEPLOY_RUNNER_DISPATCH_TOKEN;
+            if (!dispatchToken) throw new Error("Secret WEBSITE_DISPATCH_TOKEN belum tersedia.");
 
-            if (!dispatchToken) {
-              throw new Error("Secret WEBSITE_DISPATCH_TOKEN belum tersedia pada repository rilis Android.");
-            }
-
-            const dispatchResponse = await fetch(
-              "https://api.github.com/repos/firnandabagus01-hub/AsetTrack-Web/dispatches",
+            const response = await fetch(
+              "https://api.github.com/repos/firnandabagus01-hub/asettrack-deploy-runner-/dispatches",
               {
                 method: "POST",
                 headers: {
@@ -137,7 +117,8 @@ jobs:
                 body: JSON.stringify({
                   event_type: "android_release_published",
                   client_payload: {
-                    appId,
+                    appId: "group",
+                    tag,
                     versionCode,
                     versionName,
                     apkUrl: apk.browser_download_url,
@@ -148,11 +129,11 @@ jobs:
               }
             );
 
-            if (!dispatchResponse.ok) {
-              const details = await dispatchResponse.text();
-              throw new Error(`Gagal mengirim pembaruan ke website: HTTP ${dispatchResponse.status} - ${details}`);
+            if (!response.ok) {
+              const details = await response.text();
+              throw new Error(`Gagal dispatch ke deploy runner: HTTP ${response.status} - ${details}`);
             }
 
-            core.info(`Website berhasil diberi tahu tentang AsetTrack ${tag} (${appId}).`);
-            core.info(`versionCode dari APK: ${versionCode}`);
+            core.info(`Deploy runner berhasil dipicu untuk ${tag}.`);
+            core.info(`Package: com.palapa.toserba.group | versionCode: ${versionCode}`);
             core.info(`APK SHA-256: ${sha256}`);
